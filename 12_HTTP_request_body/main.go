@@ -6,14 +6,14 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
-	"sync/atomic"
-	"time"
 )
 
 var mtx = sync.Mutex{}
 
-var money = atomic.Int64{} // usd
-var bank = atomic.Int64{}  // usd
+// var money = atomic.Int64{} // usd
+// var bank = atomic.Int64{}  // usd
+var money = 100 // usd
+var bank = 0
 
 func payHandler(w http.ResponseWriter, r *http.Request) {
 	// []byte - много 01010101010... значений
@@ -42,14 +42,15 @@ func payHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	mtx.Lock()
-	if money.Load()-int64(paymentAmount) >= 0 {
-		time.Sleep(3 * time.Second) // имитация долгой работы
-		// money -= paymentAmount
-		money.Add(int64(-paymentAmount))
-		fmt.Println("Оплата прошла успешно:", money.Load())
-	} else {
-		fmt.Println("Не хватает денег на проведение оплаты!")
+	if money-paymentAmount >= 0 {
+		money -= paymentAmount
+		fmt.Println("Оплата прошла успешно:", money)
 	}
+	// проверки удалим, т.к. они нам больше не нужны - уже понятно,
+	// что проверки на гонку данных работают корректно.
+	// else {
+	// 	fmt.Println("Не хватает денег на проведение оплаты!")
+	// }
 	mtx.Unlock()
 }
 
@@ -82,24 +83,20 @@ func saveHandler(w http.ResponseWriter, r *http.Request) {
 	*/
 
 	mtx.Lock()
-	if money.Load() >= int64(saveAmount) {
+	if money >= saveAmount {
 		// взять из кошелька
-		money.Add(int64(-saveAmount))
+		money -= saveAmount
 
 		// положить в копилку
-		bank.Add(int64(saveAmount))
+		bank += saveAmount
 
-		fmt.Println("Новое значение переменной money:", money.Load())
-		fmt.Println("Новое значение переменной bank:", bank.Load())
-	} else {
-		fmt.Println("Не хватает денег, чтобы положить в копилку!")
+		fmt.Println("Новое значение переменной money:", money)
+		fmt.Println("Новое значение переменной bank:", bank)
 	}
 	mtx.Unlock()
 }
 
 func main() {
-	money.Add(50)
-
 	http.HandleFunc("/pay", payHandler)
 	http.HandleFunc("/save", saveHandler)
 
@@ -108,3 +105,5 @@ func main() {
 		fmt.Println("HTTP server error:", err)
 	}
 }
+
+// 8:13:12 - далее тело HTTP-ответа и статус коды
