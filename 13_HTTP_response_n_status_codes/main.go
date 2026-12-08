@@ -10,23 +10,24 @@ import (
 
 var mtx = sync.Mutex{}
 
-// var money = atomic.Int64{} // usd
-// var bank = atomic.Int64{}  // usd
-var money = 100 // usd
+var money = 1000 // usd
 var bank = 0
 
 func payHandler(w http.ResponseWriter, r *http.Request) {
-	// []byte - много 01010101010... значений
-	// byte == 10101010 [8bit]
-	// bit = 0 or 1
-
 	// берем из входящего HTTP-запроса его тело
 	// и при помощи ReadAll функции пакета io вычитываем всё это тело:
 	httpRequestBody, err := io.ReadAll(r.Body)
 	if err != nil {
-		// выводить текст ошибки через метод .Error() излишне,
-		// потому что fmt.Println сделает это за нас
-		fmt.Println("fail to read HTTP body:", err)
+		// "http status codes"
+		// status 500 - была внутренняя ошибка сервера
+		w.WriteHeader(http.StatusInternalServerError)
+
+		msg := "fail to read HTTP body:" + err.Error()
+		fmt.Println(msg)
+		_, err = w.Write([]byte(msg))
+		if err != nil {
+			fmt.Println("fail to write HTTP response:", err)
+		}
 		return
 	}
 
@@ -37,27 +38,40 @@ func payHandler(w http.ResponseWriter, r *http.Request) {
 	// иначе будет выдана ошибка:
 	paymentAmount, err := strconv.Atoi(httpRequestBodyString)
 	if err != nil {
-		fmt.Println("fail to convert HTTP body to integer:", err)
+		// status 400 - пользователь совершил некорректный HTTP-запрос
+		w.WriteHeader(http.StatusBadRequest)
+
+		msg := "fail to convert HTTP body to integer:" + err.Error()
+		fmt.Println(msg)
+		_, err = w.Write([]byte(msg))
+		if err != nil {
+			fmt.Println("fail to write HTTP response:", err)
+		}
 		return
 	}
 
 	mtx.Lock()
 	if money-paymentAmount >= 0 {
-		money -= paymentAmount
-		fmt.Println("Оплата прошла успешно:", money)
+		money -= paymentAmount // Itoa - перевод в строку, Atoi - перевод в инт
+		msg := "Оплата прошла успешно:" + strconv.Itoa(money)
+		fmt.Println(msg)
+		_, err = w.Write([]byte(msg))
+		if err != nil {
+			fmt.Println("fail to write HTTP response:", err)
+		}
 	}
-	// проверки удалим, т.к. они нам больше не нужны - уже понятно,
-	// что проверки на гонку данных работают корректно.
-	// else {
-	// 	fmt.Println("Не хватает денег на проведение оплаты!")
-	// }
 	mtx.Unlock()
 }
 
 func saveHandler(w http.ResponseWriter, r *http.Request) {
 	httpRequestBody, err := io.ReadAll(r.Body)
 	if err != nil {
-		fmt.Println("fail to read HTTP request body:", err)
+		msg := "fail to read HTTP request body:" + err.Error()
+		fmt.Println(msg)
+		_, err = w.Write([]byte(msg))
+		if err != nil {
+			fmt.Println("fail to write HTTP response:", err)
+		}
 		return
 	}
 
@@ -65,33 +79,33 @@ func saveHandler(w http.ResponseWriter, r *http.Request) {
 
 	saveAmount, err := strconv.Atoi(httpRequestBodyString)
 	if err != nil {
-		fmt.Println("fail to convert HTTP body to integer:", err)
+		msg := "fail to convert HTTP body to integer:" + err.Error()
+		fmt.Println(msg)
+		_, err = w.Write([]byte(msg))
+		if err != nil {
+			fmt.Println("fail to write HTTP response:", err)
+		}
 		return
 	}
 
-	/*
-		в коде есть 2 критические секции с  if money.Load() в 2 хендлерах,
-		из-за них происходит гонка данных, поэтому их нужно
-		регулировать мьютексами - сделать последовательным выполнение:
-		одна горутина блокирует переменную при откладывании денег в копилку,
-		а другая после этого блокирует и списывает деньги при оплате.
-
-		как только код доходит в двух хендлерах до блокировки мьютексом,
-		то выполняется тот код, который дошел первым,
-		а второй ждет свою эстафетную палочку
-		(ждет разблокировку мьютекса первым занявшим).
-	*/
-
 	mtx.Lock()
 	if money >= saveAmount {
-		// взять из кошелька
 		money -= saveAmount
-
-		// положить в копилку
 		bank += saveAmount
 
-		fmt.Println("Новое значение переменной money:", money)
-		fmt.Println("Новое значение переменной bank:", bank)
+		msg1 := "Новое значение переменной money:" + strconv.Itoa(money)
+		fmt.Println(msg1)
+		_, err = w.Write([]byte(msg1))
+		if err != nil {
+			fmt.Println("fail to write HTTP response:", err)
+		}
+
+		msg2 := "Новое значение переменной bank:" + strconv.Itoa(bank)
+		fmt.Println(msg2)
+		_, err = w.Write([]byte(msg2))
+		if err != nil {
+			fmt.Println("fail to write HTTP response:", err)
+		}
 	}
 	mtx.Unlock()
 }
@@ -105,5 +119,3 @@ func main() {
 		fmt.Println("HTTP server error:", err)
 	}
 }
-
-// 8:13:12 - далее тело HTTP-ответа и статус коды
